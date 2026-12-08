@@ -1,0 +1,57 @@
+<?php
+
+use App\Http\Controllers\Api\V1\AuthController;
+use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\V1\Admin\CategoryController;
+
+Route::prefix('v1/auth')->group(function () {
+
+    // Public routes
+    Route::middleware('throttle:100,1')->group(function () {
+        Route::post('/login', [AuthController::class, 'login'])
+            ->name('login');
+        Route::post('/register', [AuthController::class, 'register'])
+            ->name('register');
+    });
+
+    // Protected routes
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('/logout', [AuthController::class, 'logout'])
+            ->name('logout');
+        Route::get('/me', function (\Illuminate\Http\Request $request) {
+            $user = $request->user();
+
+            return response()->json([
+                'status' => true,
+                'message' => 'User information retrieved successfully',
+                'data' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'roles' => $user->roles()->pluck('slug'),
+                ],
+            ]);
+        });
+
+    });
+
+
+
+});
+
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::prefix('v1/admin')
+        ->middleware('admin')
+        ->group(function () {
+
+            // Admin routes will go here
+            Route::get('/dashboard', function () {
+                return response()->json([
+                    'status' => true,
+                    'message' => 'Welcome to Admin Dashboard',
+                ]);
+            });
+            Route::apiResource('categories', CategoryController::class);
+        });
+});
