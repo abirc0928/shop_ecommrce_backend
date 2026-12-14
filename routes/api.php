@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
+use App\Http\Controllers\Api\V1\Admin\ProductController;
 
 Route::prefix('v1/auth')->group(function () {
 
@@ -53,5 +54,8 @@ Route::middleware('auth:sanctum')->group(function () {
                 ]);
             });
             Route::apiResource('categories', CategoryController::class);
+            Route::apiResource('products', ProductController::class);
+
+            
         });
 });

@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use App\Http\Requests\StoreCategoryRequest;
 use App\Http\Requests\UpdateCategoryRequest;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Log;
 
 class CategoryController extends Controller
 {
@@ -18,6 +19,11 @@ class CategoryController extends Controller
 
     public function index(Request $request)
     {
+        // Log::info('Categories API Called', [
+        //     'page' => request('page'),
+        //     'per_page' => request('per_page'),
+        //     'search' => request('search'),
+        // ]);
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', 'in:0,1'],
