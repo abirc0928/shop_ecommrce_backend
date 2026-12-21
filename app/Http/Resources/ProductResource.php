@@ -17,6 +17,10 @@ class ProductResource extends JsonResource
             'description' => $this->description,
             'status' => $this->status,
 
+            // Discount Information
+            'discount_type' => $this->discount_type,
+            'discount_value' => $this->discount_value,
+
             'category' => $this->whenLoaded('category', function () {
                 return [
                     'id' => $this->category->id,
@@ -24,20 +28,49 @@ class ProductResource extends JsonResource
                 ];
             }),
 
+            // Product Variants
             'variants' => $this->whenLoaded('variants', function () {
                 return $this->variants->map(function ($variant) {
+
+                    $originalPrice = (float) $variant->price;
+
+                    $discountAmount = 0;
+
+                    if (
+                        $this->discount_type &&
+                        $this->discount_value !== null
+                    ) {
+                        if ($this->discount_type === 'percentage') {
+                            $discountAmount = round(
+                                $originalPrice * (float) $this->discount_value / 100,
+                                2
+                            );
+                        } elseif ($this->discount_type === 'fixed') {
+                            $discountAmount = (float) $this->discount_value;
+                        }
+                    }
+
+                    $discountedPrice = max(
+                        0,
+                        round($originalPrice - $discountAmount, 2)
+                    );
+
                     return [
                         'id' => $variant->id,
                         'size' => $variant->size,
                         'color' => $variant->color,
                         'sku' => $variant->sku,
-                        'price' => $variant->price,
+                        'price' => $originalPrice,
+                        'discount_amount' => $discountAmount,
+                        'discounted_price' => $discountedPrice,
+                        'has_discount' => $discountAmount > 0,
                         'stock' => $variant->stock,
                         'status' => $variant->status,
                     ];
                 });
             }),
 
+            // Product Images
             'images' => $this->whenLoaded('images', function () {
                 return $this->images->map(function ($image) {
                     return [

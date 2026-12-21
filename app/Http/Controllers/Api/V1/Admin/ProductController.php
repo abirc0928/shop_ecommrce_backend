@@ -10,9 +10,10 @@ use App\Models\Product;
 use App\Services\ProductService;
 use App\Helpers\ApiResponseHelper;
 use Illuminate\Database\QueryException;
-use Throwable;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ProductController extends Controller
 {
@@ -81,6 +82,14 @@ class ProductController extends Controller
                 201
             );
 
+        } catch (ValidationException $e) {
+
+            return ApiResponseHelper::error(
+                'Validation failed',
+                $e->errors(),
+                422
+            );
+
         } catch (QueryException $e) {
 
             report($e);
@@ -88,12 +97,14 @@ class ProductController extends Controller
             if ($e->getCode() === '23000') {
                 return ApiResponseHelper::error(
                     'Duplicate data found. Please check SKU or slug.',
+                    null,
                     422
                 );
             }
 
             return ApiResponseHelper::error(
                 'Database error occurred while creating product.',
+                null,
                 500
             );
 
@@ -103,6 +114,7 @@ class ProductController extends Controller
 
             return ApiResponseHelper::error(
                 'Failed to create product.',
+                null,
                 500
             );
         }
@@ -127,6 +139,7 @@ class ProductController extends Controller
 
             return ApiResponseHelper::error(
                 'Failed to retrieve product.',
+                null,
                 500
             );
         }
@@ -148,6 +161,14 @@ class ProductController extends Controller
                 'Product updated successfully.'
             );
 
+        } catch (ValidationException $e) {
+
+            return ApiResponseHelper::error(
+                'Validation failed',
+                $e->errors(),
+                422
+            );
+
         } catch (QueryException $e) {
 
             report($e);
@@ -155,12 +176,14 @@ class ProductController extends Controller
             if ($e->getCode() === '23000') {
                 return ApiResponseHelper::error(
                     'Duplicate data found. Please check SKU or slug.',
+                    null,
                     422
                 );
             }
 
             return ApiResponseHelper::error(
                 'Database error occurred while updating product.',
+                null,
                 500
             );
 
@@ -170,6 +193,7 @@ class ProductController extends Controller
 
             return ApiResponseHelper::error(
                 'Failed to update product.',
+                null,
                 500
             );
         }
@@ -179,8 +203,8 @@ class ProductController extends Controller
     public function destroy(Product $product)
     {
         try {
-
             $deletedProduct = $this->productService->deleteProduct($product);
+
             return ApiResponseHelper::success(
                 $deletedProduct,
                 'Product deleted successfully.'
@@ -192,6 +216,7 @@ class ProductController extends Controller
 
             return ApiResponseHelper::error(
                 'Failed to delete product.',
+                null,
                 500
             );
         }

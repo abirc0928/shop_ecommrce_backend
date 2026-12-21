@@ -6,6 +6,7 @@ use App\Models\Product;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class ProductService
 {
@@ -101,7 +102,7 @@ class ProductService
     public function createProduct(array $data)
     {
         $uploadedImages = [];
-
+        $this->validateDiscount($data);
         try {
             return DB::transaction(function () use ($data, &$uploadedImages) {
 
@@ -111,6 +112,8 @@ class ProductService
                     'slug' => $data['slug'],
                     'description' => $data['description'] ?? null,
                     'status' => $data['status'] ?? true,
+                    'discount_type' => $data['discount_type'] ?? null,
+                    'discount_value' => $data['discount_value'] ?? null,
                 ]);
 
                 $product->variants()->createMany($data['variants']);
@@ -153,14 +156,11 @@ class ProductService
         }
     }
 
-
-
-
     public function updateProduct(Product $product, array $data)
     {
         $uploadedImages = [];
         $oldImagePaths = [];
-
+        $this->validateDiscount($data, $product);
         try {
 
             $updatedProduct = DB::transaction(function () use ($product, $data, &$uploadedImages, &$oldImagePaths) {
@@ -173,6 +173,8 @@ class ProductService
                         'slug',
                         'description',
                         'status',
+                        'discount_type',
+                        'discount_value',
                     ])
                 );
 
@@ -277,7 +279,6 @@ class ProductService
         }
     }
 
-
     private function syncVariants(Product $product, array $variants): void
     {
         $existingVariantIds = $product->variants()
@@ -338,4 +339,156 @@ class ProductService
 
         return $deletedProduct;
     }
+
+    private function validateDiscount(array $data, ?Product $product = null): void
+    {
+        // Distinguish between missing fields and explicitly null fields
+        $type = array_key_exists('discount_type', $data)
+            ? $data['discount_type']
+            : $product?->discount_type;
+
+        $value = array_key_exists('discount_value', $data)
+            ? $data['discount_value']
+            : $product?->discount_value;
+
+        // No discount
+        if ($type === null && $value === null) {
+            return;
+        }
+
+        // Both fields are required together
+        if ($type === null || $value === null) {
+            throw ValidationException::withMessages([
+                'discount_value' => 'Discount type and value are both required.',
+            ]);
+        }
+
+        // Percentage must not exceed 100
+        if ($type === 'percentage' && $value > 100) {
+            throw ValidationException::withMessages([
+                'discount_value' => 'Percentage discount cannot exceed 100%.',
+            ]);
+        }
+
+        // Get submitted variants or existing active variants
+        $variants = array_key_exists('variants', $data)
+            ? collect($data['variants'])
+            : ($product
+                ? $product->variants()->where('status', 1)->get()
+                : collect());
+
+        $minimumPrice = $variants->min('price');
+
+        // Fixed discount cannot exceed the cheapest active variant price
+        if (
+            $type === 'fixed' &&
+            $minimumPrice !== null &&
+            $value > $minimumPrice
+        ) {
+            throw ValidationException::withMessages([
+                'discount_value' => 'Fixed discount cannot exceed the lowest variant price.',
+            ]);
+        }
+    }
+
+    // punlic product
+
+    public function getAllPublicProducts(array $filters = [])
+    {
+        $query = Product::with([
+            'category',
+            'variants' => function ($q) {
+                $q->where('status', 1);
+            },
+            'images',
+        ])->where('status', 1);
+
+        // 1. Search
+        if (!empty($filters['search'])) {
+            $search = $filters['search'];
+
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('slug', 'like', "%{$search}%")
+                    ->orWhereHas('variants', function ($vq) use ($search) {
+                        $vq->where('status', 1)
+                            ->where('sku', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        // 2. Category filter
+        if (!empty($filters['category_id'])) {
+            $query->where('category_id', $filters['category_id']);
+        }
+
+        // 3. Price filter
+        if (isset($filters['min_price']) || isset($filters['max_price'])) {
+            $query->whereHas('variants', function ($vq) use ($filters) {
+                $vq->where('status', 1);
+
+                if (isset($filters['min_price'])) {
+                    $vq->where('price', '>=', $filters['min_price']);
+                }
+
+                if (isset($filters['max_price'])) {
+                    $vq->where('price', '<=', $filters['max_price']);
+                }
+            });
+        }
+
+        // 4. Sorting
+        $sort = $filters['sort'] ?? 'latest';
+
+        switch ($sort) {
+            case 'oldest':
+                $query->oldest();
+                break;
+
+            case 'price_asc':
+                $query->withMin([
+                    'variants' => fn($q) => $q->where('status', 1)
+                ], 'price')->orderBy('variants_min_price', 'asc');
+                break;
+
+            case 'price_desc':
+                $query->withMin([
+                    'variants' => fn($q) => $q->where('status', 1)
+                ], 'price')->orderBy('variants_min_price', 'desc');
+                break;
+
+            case 'name_asc':
+                $query->orderBy('name', 'asc');
+                break;
+
+            case 'name_desc':
+                $query->orderBy('name', 'desc');
+                break;
+
+            default:
+                $query->latest();
+                break;
+        }
+
+        // 5. Pagination
+        $perPage = $filters['per_page'] ?? 10;
+
+        return $query->paginate($perPage)->withQueryString();
+    }
+
+
+    public function getPublicProductBySlug($slug)
+    {
+        return Product::with([
+            'category',
+            'variants' => function ($query) {
+                $query->where('status', 1);
+            },
+            'images',
+        ])
+            ->where('slug', $slug)
+            ->where('status', 1)
+            ->firstOrFail();
+    }
+
 }

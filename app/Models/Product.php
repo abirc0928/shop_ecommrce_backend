@@ -12,6 +12,8 @@ class Product extends Model
         'slug',
         'description',
         'status',
+        'discount_type',
+        'discount_value',
     ];
 
     public function category()

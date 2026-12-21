@@ -36,6 +36,18 @@ class UpdateProductRequest extends FormRequest
 
         $skuRules = [];
 
+        $discountValueRules = [
+            'sometimes',
+            'nullable',
+            'numeric',
+            'min:0',
+            'required_with:discount_type',
+        ];
+
+        if ($this->input('discount_type') === 'percentage') {
+            $discountValueRules[] = 'max:100';
+        }
+
         if (is_array($variants)) {
             foreach ($variants as $index => $variant) {
 
@@ -89,6 +101,13 @@ class UpdateProductRequest extends FormRequest
                 'sometimes',
                 'boolean',
             ],
+            'discount_type' => [
+                'sometimes',
+                'nullable',
+                'in:percentage,fixed',
+                'required_with:discount_value',
+            ],
+            'discount_value' => $discountValueRules,
 
             'variants' => [
                 'sometimes',
