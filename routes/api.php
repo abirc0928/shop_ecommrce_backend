@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
+use App\Http\Controllers\Api\V1\PublicApi\CartController;
 use App\Http\Controllers\Api\V1\PublicApi\PublicCategoryController;
 use App\Http\Controllers\Api\V1\PublicApi\PublicProductController;
 
@@ -40,7 +41,6 @@ Route::prefix('v1/auth')->group(function () {
 
 });
 
-
 Route::middleware('auth:sanctum')->group(function () {
     Route::prefix('v1/admin')
         ->middleware('admin')
@@ -57,6 +57,30 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::apiResource('products', ProductController::class);
 
         });
+
+});
+
+Route::middleware([
+    'auth:sanctum',
+    'abilities:customer:access',
+])->prefix('v1')->group(function () {
+
+    Route::post('/cart/items', [
+        CartController::class,
+        'store'
+    ]);
+    Route::get('/cart/items', [
+        CartController::class,
+        'index'
+    ]);
+    Route::patch('/cart/items/{item}', [
+        CartController::class,
+        'update'
+    ]);
+    Route::delete('/cart/items/{item}', [
+        CartController::class,
+        'destroy'
+    ]);
 });
 
 Route::prefix('v1/public')->group(function () {
