@@ -7,6 +7,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreCartItemRequest;
 use App\Http\Requests\UpdateCartItemRequest;
 use App\Services\CartService;
+use App\Http\Requests\Api\V1\Cart\ApplyCouponRequest;
+use App\Services\CouponService;
+use Illuminate\Http\Request;
 
 class CartController extends Controller
 {
@@ -69,5 +72,33 @@ class CartController extends Controller
             null,
             'Cart item removed successfully.'
         );
+    }
+    public function applyCoupon(
+        ApplyCouponRequest $request,
+        CouponService $couponService
+    ) {
+        $result = $couponService->applyCoupon(
+            $request->user()->id,
+            $request->validated()['code']
+        );
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Coupon applied successfully.',
+            'data' => $result,
+        ]);
+    }
+
+    public function removeCoupon(
+        Request $request,
+        CouponService $couponService
+    ) {
+        $couponService->removeCoupon($request->user()->id);
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Coupon removed successfully.',
+            'data' => null,
+        ]);
     }
 }

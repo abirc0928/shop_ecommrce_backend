@@ -10,8 +10,8 @@ class Cart extends Model
 {
     protected $fillable = [
         'user_id',
+        'coupon_id',
     ];
-
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
@@ -20,5 +20,10 @@ class Cart extends Model
     public function items(): HasMany
     {
         return $this->hasMany(CartItem::class);
+    }
+
+    public function coupon(): BelongsTo
+    {
+        return $this->belongsTo(Coupon::class);
     }
 }

@@ -15,17 +15,24 @@ class CartService
     {
         return DB::transaction(function () use ($userId, $data) {
 
-            // Lock the customer row to prevent concurrent cart creation.
+            // Lock customer row to prevent concurrent cart creation.
             User::whereKey($userId)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // Find or create customer's cart.
-            $cart = Cart::firstOrCreate([
-                'user_id' => $userId,
-            ]);
+            // Find and lock existing cart.
+            $cart = Cart::where('user_id', $userId)
+                ->lockForUpdate()
+                ->first();
 
-            // Find and lock the selected variant.
+            // Create cart if it does not exist.
+            if (!$cart) {
+                $cart = Cart::create([
+                    'user_id' => $userId,
+                ]);
+            }
+
+            // Find and lock selected variant.
             $variant = ProductVariant::with('product')
                 ->lockForUpdate()
                 ->find($data['product_variant_id']);
@@ -37,7 +44,11 @@ class CartService
             }
 
             // Check product and variant status.
-            if (!$variant->status || !$variant->product || !$variant->product->status) {
+            if (
+                !$variant->status ||
+                !$variant->product ||
+                !$variant->product->status
+            ) {
                 throw ValidationException::withMessages([
                     'product_variant_id' => 'This product is currently unavailable.',
                 ]);
@@ -80,12 +91,142 @@ class CartService
     {
         $cart = Cart::where('user_id', $userId)
             ->with([
+                'coupon',
                 'items.productVariant.product.category',
                 'items.productVariant.product.images',
             ])
             ->first();
 
+        if (!$cart) {
+            return null;
+        }
+
+        // Calculate subtotal after product discounts.
+        $subtotal = $cart->items->sum(function ($item) {
+
+            $variant = $item->productVariant;
+            $product = $variant->product;
+
+            $unitPrice = (float) $variant->price;
+
+            if ($product->discount_type === 'percentage') {
+                $discount = $unitPrice *
+                    ((float) $product->discount_value / 100);
+
+                $unitPrice -= $discount;
+            } elseif ($product->discount_type === 'fixed') {
+                $unitPrice -= (float) $product->discount_value;
+            }
+
+            $unitPrice = max(0, round($unitPrice, 2));
+
+            $item->setAttribute('unit_price', $unitPrice);
+
+            $item->setAttribute(
+                'line_total',
+                round($unitPrice * $item->quantity, 2)
+            );
+
+            return $unitPrice * $item->quantity;
+        });
+
+        $subtotal = round($subtotal, 2);
+
+        // Calculate coupon discount.
+        $couponDiscount = 0;
+
+        if ($cart->coupon) {
+
+            $coupon = $cart->coupon;
+            $now = now();
+
+            $isEligible =
+                $coupon->status &&
+                (!$coupon->starts_at || $now->gte($coupon->starts_at)) &&
+                (!$coupon->expires_at || $now->lte($coupon->expires_at)) &&
+                $subtotal >= (float) $coupon->minimum_order_amount;
+
+            if ($isEligible) {
+                $couponDiscount = $this->calculateCouponDiscount(
+                    $coupon,
+                    $subtotal
+                );
+            } else {
+                // Remove coupon if it is no longer eligible.
+                $cart->update([
+                    'coupon_id' => null,
+                ]);
+
+                $cart->setRelation('coupon', null);
+            }
+        }
+
+        // Calculate delivery fee.
+        $deliveryFee = $cart->items->isNotEmpty() ? 15 : 0;
+
+        // Calculate final payable amount.
+        $total = max(
+            0,
+            round($subtotal - $couponDiscount + $deliveryFee, 2)
+        );
+
+        // Attach summary to cart response.
+        $cart->setAttribute('summary', [
+            'subtotal' => $subtotal,
+            'coupon_discount' => $couponDiscount,
+            'delivery_fee' => $deliveryFee,
+            'total' => $total,
+        ]);
+
         return $cart;
+    }
+
+    private function calculateCouponDiscount(
+        $coupon,
+        float $subtotal
+    ): float {
+
+        if (!$coupon->status) {
+            return 0;
+        }
+
+        $now = now();
+
+        if (
+            $coupon->starts_at &&
+            $now->lt($coupon->starts_at)
+        ) {
+            return 0;
+        }
+
+        if (
+            $coupon->expires_at &&
+            $now->gt($coupon->expires_at)
+        ) {
+            return 0;
+        }
+
+        if ($subtotal < (float) $coupon->minimum_order_amount) {
+            return 0;
+        }
+
+        if ($coupon->discount_type === 'percentage') {
+
+            $discount = $subtotal *
+                ((float) $coupon->discount_value / 100);
+
+            if ($coupon->maximum_discount !== null) {
+                $discount = min(
+                    $discount,
+                    (float) $coupon->maximum_discount
+                );
+            }
+
+        } else {
+            $discount = (float) $coupon->discount_value;
+        }
+
+        return round(min($discount, $subtotal), 2);
     }
 
     public function updateCartItem(
@@ -96,7 +237,9 @@ class CartService
 
         return DB::transaction(function () use ($userId, $itemId, $data) {
 
+            // Lock customer's cart.
             $cart = Cart::where('user_id', $userId)
+                ->lockForUpdate()
                 ->first();
 
             if (!$cart) {
@@ -105,6 +248,7 @@ class CartService
                 ]);
             }
 
+            // Find and lock cart item.
             $cartItem = CartItem::where('cart_id', $cart->id)
                 ->whereKey($itemId)
                 ->lockForUpdate()
@@ -116,6 +260,7 @@ class CartService
                 ]);
             }
 
+            // Find and lock product variant.
             $variant = ProductVariant::with('product')
                 ->lockForUpdate()
                 ->find($cartItem->product_variant_id);
@@ -133,6 +278,7 @@ class CartService
 
             $quantity = $data['quantity'];
 
+            // Check available stock.
             if ($quantity > $variant->stock) {
                 throw ValidationException::withMessages([
                     'quantity' => "Only {$variant->stock} items are available.",
@@ -149,24 +295,32 @@ class CartService
 
     public function removeCartItem(int $userId, int $itemId): void
     {
-        $cart = Cart::where('user_id', $userId)->first();
+        DB::transaction(function () use ($userId, $itemId) {
 
-        if (!$cart) {
-            throw ValidationException::withMessages([
-                'cart' => 'Your cart is empty.',
-            ]);
-        }
+            // Lock customer's cart.
+            $cart = Cart::where('user_id', $userId)
+                ->lockForUpdate()
+                ->first();
 
-        $cartItem = CartItem::where('cart_id', $cart->id)
-            ->whereKey($itemId)
-            ->first();
+            if (!$cart) {
+                throw ValidationException::withMessages([
+                    'cart' => 'Cart not found.',
+                ]);
+            }
 
-        if (!$cartItem) {
-            throw ValidationException::withMessages([
-                'cart_item' => 'Cart item not found.',
-            ]);
-        }
+            // Find and lock cart item.
+            $cartItem = CartItem::where('cart_id', $cart->id)
+                ->whereKey($itemId)
+                ->lockForUpdate()
+                ->first();
 
-        $cartItem->delete();
+            if (!$cartItem) {
+                throw ValidationException::withMessages([
+                    'cart_item' => 'Cart item not found.',
+                ]);
+            }
+
+            $cartItem->delete();
+        });
     }
 }

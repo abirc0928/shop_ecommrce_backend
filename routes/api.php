@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
+use App\Http\Controllers\Api\V1\Admin\CouponController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
 use App\Http\Controllers\Api\V1\PublicApi\CartController;
 use App\Http\Controllers\Api\V1\PublicApi\PublicCategoryController;
@@ -55,7 +56,7 @@ Route::middleware('auth:sanctum')->group(function () {
             });
             Route::apiResource('categories', CategoryController::class);
             Route::apiResource('products', ProductController::class);
-
+            Route::apiResource('coupons', CouponController::class);
         });
 
 });
@@ -81,6 +82,9 @@ Route::middleware([
         CartController::class,
         'destroy'
     ]);
+    // Coupon
+    Route::post('/cart/coupon', [CartController::class, 'applyCoupon']);
+    Route::delete('/cart/coupon', [CartController::class, 'removeCoupon']);
 });
 
 Route::prefix('v1/public')->group(function () {
